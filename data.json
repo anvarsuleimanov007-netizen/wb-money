@@ -2,7 +2,7 @@
   "schema_version": 1,
   "source": "https://www.cbr-xml-daily.ru/daily_json.js",
   "rate_date": "2026-12-10",
-  "updated_at": "2026-12-09T18:13:19+00:00",
+  "updated_at": "2026-12-09T18:16:22+00:00",
   "rates": {
     "CNY": {
       "name": "Китайский юань",
