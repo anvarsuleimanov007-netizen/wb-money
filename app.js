@@ -74,9 +74,9 @@
   function overview() {
     const b=balance(), w=weekData(), f=forecast(), p=profit(w);
     const hasData=state.balance.cash!==null||state.payments.length||state.weeks.length;
-    if(!hasData) return head('Деньги WB','Финансовая картина вашего бизнеса')+empty();
+    if(!hasData) return head('Деньги WB — обзор','Финансовая картина вашего бизнеса')+empty();
     const upcoming=f.payments.filter(p=>!p.paid).slice(0,4);
-    return head('Обзор','Состояние на '+dateLabel(state.asOf)+' '+state.asOf.slice(0,4),weekPicker())+
+    return head('Деньги WB — обзор','Состояние на '+dateLabel(state.asOf)+' '+state.asOf.slice(0,4),weekPicker())+
       (state.demo?'<div class="notice info">Вы смотрите <strong>выдуманный пример</strong>. WB, TrueStats, WMS и Google Таблица не подключены.</div>':'')+
       `<dl class="metrics">${metric('Капитал бизнеса',rub(b.capital),'Активы минус обязательства','featured')}${metric('Прибыль за неделю',rub(p),period(week)+(p===null?' · данные неполные':' · предварительно'))}${metric('Доступно в начале календаря',rub(state.calendar.opening),dateLabel(state.calendar.start)+' · ожидаемые выплаты WB не включены')}</dl>`+
       (f.low?`<div class="notice danger"><strong>Кассовый разрыв ${dateLabel(f.low.date)}.</strong> Не хватает ${rub(-f.low.balance)} на конец дня. ${goto('Открыть календарь','calendar','link-button')}</div>`:'')+
