@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#744390">
+  <meta name="description" content="Личный финансовый пульт Wildberries. Данные хранятся в вашем браузере.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+  <title>Деньги WB</title>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-mark">д</span><span>Деньги <b>WB</b><small>Финансы под контролем</small></span></a>
+    <nav aria-label="Разделы приложения">
+      <button data-screen="overview"><span aria-hidden="true">◫</span>Обзор</button>
+      <button data-screen="balance"><span aria-hidden="true">▤</span>Баланс</button>
+      <button data-screen="calendar"><span aria-hidden="true">▦</span>Календарь</button>
+      <button data-screen="profit"><span aria-hidden="true">↗</span>Прибыль</button>
+      <button data-screen="data"><span aria-hidden="true">⇄</span>Данные и сверка</button>
+    </nav>
+    <div class="sidebar-note"><span class="status-dot"></span> На вашем устройстве<p>Без автоматической синхронизации. Скачивайте копию после изменений.</p></div>
+  </aside>
+  <main>
+    <header class="topbar"><span>Личный финансовый пульт</span><span class="badge">Первая версия · без API</span></header>
+    <div id="storage-warning" class="notice danger" role="alert" hidden></div>
+    <div id="view"></div>
+    <footer>Деньги WB <span>Суммы в ₽ · время Екатеринбурга</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="editor" aria-labelledby="dialog-title"><form id="edit-form"><div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" data-action="close" aria-label="Закрыть форму">×</button></div><div id="form-fields"></div><p id="form-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" data-action="close">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></dialog>
+  <input id="import-file" type="file" accept="application/json,.json" hidden>
+  <noscript>Для работы приложения включите JavaScript в браузере.</noscript>
+</body>
+</html>
