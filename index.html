@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./style.css">
   <script src="./app.js" defer></script>
   <script src="./pwa.js" defer></script>
+  <script src="./rates.js" defer></script>
   <title>Деньги WB</title>
 </head>
 <body>
@@ -28,9 +29,14 @@
     <div class="sidebar-note"><span class="status-dot"></span> На вашем устройстве<p>Без автоматической синхронизации. Скачивайте копию после изменений.</p></div>
   </aside>
   <main>
-    <header class="topbar"><span>Личный финансовый пульт</span><span class="badge">Первая версия · без API</span></header>
+    <header class="topbar"><span>Личный финансовый пульт</span><span class="badge">Локальные финансы · открытые курсы</span></header>
     <div id="storage-warning" class="notice danger" role="alert" hidden></div>
     <div id="view"></div>
+    <section id="public-rates" class="panel section-gap" aria-labelledby="rates-title">
+      <h2 id="rates-title">Справочные курсы валют</h2>
+      <div id="rates-content" role="status" aria-live="polite"><p class="subtext">Загружаем курсы…</p></div>
+      <p class="subtext">Курсы ЦБ через <a href="https://www.cbr-xml-daily.ru/" target="_blank" rel="noopener noreferrer">cbr-xml-daily.ru</a>. Курс покупки в банке может отличаться. Проверяем ежедневно около 09:17 Екатеринбурга.</p>
+    </section>
     <footer>Деньги WB <span>Суммы в ₽ · время Екатеринбурга</span></footer>
   </main>
   <div id="toast" role="status" aria-live="polite" hidden></div>

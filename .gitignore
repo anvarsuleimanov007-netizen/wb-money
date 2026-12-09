@@ -13,3 +13,11 @@
 !/icons/icon-192.png
 !/icons/icon-512.png
 !/icons/apple-touch-icon.png
+!/fetch.py
+!/data.json
+!/rates.js
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/update.yml

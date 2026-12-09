@@ -1,0 +1,64 @@
+name: Обновить курсы и сайт
+
+on:
+  schedule:
+    # 09:17 Asia/Yekaterinburg (UTC+5) = 04:17 UTC, ежедневно.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Загрузить и проверить открытые курсы
+        run: python fetch.py
+      - name: Сохранить только публичный data.json
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update public exchange rates'
+            git push origin HEAD:main
+          fi
+      - name: Подготовить только файлы приложения
+        run: |
+          mkdir _site
+          cp index.html style.css app.js pwa.js rates.js sw.js manifest.webmanifest data.json _site/
+          cp -R icons _site/icons
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          retention-days: 1
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Опубликовать сайт вместе с новыми курсами
+        id: deployment
+        uses: actions/deploy-pages@v4
