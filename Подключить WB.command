@@ -1,8 +1,8 @@
 #!/bin/zsh
 cd -- "${0:A:h}" || exit 1
 print 'Деньги WB — подключение на этом Mac'
-print 'Ключ вводится только здесь; символы не отображаются.'
-if /usr/bin/python3 wb_sync.py --setup; then
+print 'Сейчас откроется отдельное окно macOS. Вставьте ключ в его защищённое поле с помощью ⌘V.'
+if /usr/bin/python3 wb_sync.py --setup-gui; then
   print '\nПроверяем подключение и загружаем предыдущую завершённую неделю…'
   /usr/bin/python3 wb_sync.py
 fi

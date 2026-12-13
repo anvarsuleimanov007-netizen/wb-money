@@ -103,6 +103,23 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb.list_reports(lambda *a: [summary(dateFrom='2026-11-23')], '2026-11-30', '2026-12-06')
 
+    def test_native_key_dialog_returns_only_to_script(self):
+        import subprocess
+        result = subprocess.CompletedProcess([], 0, stdout='DO-NOT-PRINT\n', stderr='')
+        with patch('subprocess.run', return_value=result) as run:
+            self.assertEqual(wb.prompt_token(), 'DO-NOT-PRINT')
+        call = run.call_args
+        self.assertIn('with hidden answer', call.args[0][-1])
+        self.assertNotIn('DO-NOT-PRINT', str(call))
+        self.assertTrue(call.kwargs['capture_output'])
+
+    def test_native_key_dialog_cancel_does_not_echo_output(self):
+        import subprocess
+        result = subprocess.CompletedProcess([], 1, stdout='PRIVATE', stderr='PRIVATE')
+        with patch('subprocess.run', return_value=result):
+            with self.assertRaises(wb.SyncError) as error: wb.prompt_token()
+        self.assertNotIn('PRIVATE', str(error.exception))
+
     def test_http_errors_do_not_echo_response_or_token(self):
         import urllib.error
         for status in [401, 403, 402, 429, 500]:

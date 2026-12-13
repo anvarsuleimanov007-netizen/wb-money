@@ -9,6 +9,7 @@ import getpass
 import json
 import os
 import ssl
+import subprocess
 import sys
 import time
 import urllib.error
@@ -246,16 +247,30 @@ def keychain(save=None):
     finally: security.SecKeychainItemFreeContent(None, content)
 
 
+def prompt_token():
+    """Защищённое окно macOS. Содержимое получает только локальный процесс."""
+    script = '''tell application "Terminal"
+activate
+set response to display dialog "Вставьте персональный ключ WB (Финансы, Только чтение) с помощью ⌘V. Поле защищено: символы заменяются точками." default answer "" with hidden answer buttons {"Отмена", "Подключить"} default button "Подключить" cancel button "Отмена" with title "Деньги WB — подключение"
+return text returned of response
+end tell'''
+    result = subprocess.run(['/usr/bin/osascript', '-e', script], capture_output=True, text=True)
+    if result.returncode:
+        raise SyncError('Ввод ключа отменён или macOS не открыла окно. Ключ не сохранён.')
+    return result.stdout.strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description='Локально получить отчёты WB без публикации данных.')
     parser.add_argument('--week', help='Понедельник завершённой недели, ГГГГ-ММ-ДД; по умолчанию предыдущая неделя')
     parser.add_argument('--setup', action='store_true', help='Владелец вводит ключ в скрытом поле терминала')
+    parser.add_argument('--setup-gui', action='store_true', help='Владелец вставляет ключ в отдельное защищённое окно macOS')
     args = parser.parse_args()
     try:
-        if args.setup:
-            if not sys.stdin.isatty(): raise SyncError('Ввод ключа разрешён только в локальном терминале владельца.')
-            print('Введите персональный токен WB: Финансы, Только чтение. Ввод не отображается.')
-            secret = getpass.getpass('Ключ WB: ').strip()
+        if args.setup or args.setup_gui:
+            if not args.setup_gui and not sys.stdin.isatty(): raise SyncError('Ввод ключа разрешён только в локальном терминале владельца.')
+            print('Введите персональный токен WB: Финансы, Только чтение. Значение ключа не выводится.')
+            secret = prompt_token() if args.setup_gui else getpass.getpass('Ключ WB: ').strip()
             if not secret or any(c.isspace() for c in secret): raise SyncError('Ключ пуст или содержит пробелы.')
             keychain(save=secret)
             print('Ключ сохранён в системной Связке ключей. В файлы и чат он не записан.')
