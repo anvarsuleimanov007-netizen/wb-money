@@ -103,6 +103,23 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb.list_reports(lambda *a: [summary(dateFrom='2026-11-23')], '2026-11-30', '2026-12-06')
 
+    def test_token_check_returns_only_access_flags(self):
+        import base64
+        payload = dict(acc=3, s=(1 << 13) | (1 << 30), exp=9999999999, t=False, id='PRIVATE', sid='PRIVATE')
+        encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+        result = wb.token_access('e30.' + encoded + '.test')
+        self.assertEqual(result, dict(type='personal', finance=True, readOnly=True, sandbox=False, expired=False))
+        self.assertNotIn('PRIVATE', json.dumps(result))
+        with self.assertRaises(wb.SyncError): wb.token_access('not-a-jwt')
+
+    def test_setup_accepts_only_personal_finance_read_only(self):
+        good = dict(type='personal', finance=True, readOnly=True, sandbox=False, expired=False)
+        with patch.object(wb, 'token_access', return_value=good): wb.check_setup_token('NOT-A-REAL-KEY')
+        for field, value in [('type','base'), ('finance',False), ('readOnly',False), ('sandbox',True), ('expired',True)]:
+            flags = dict(good); flags[field] = value
+            with patch.object(wb, 'token_access', return_value=flags):
+                with self.assertRaises(wb.SyncError): wb.check_setup_token('NOT-A-REAL-KEY')
+
     def test_native_key_dialog_returns_only_to_script(self):
         import subprocess
         result = subprocess.CompletedProcess([], 0, stdout='DO-NOT-PRINT\n', stderr='')

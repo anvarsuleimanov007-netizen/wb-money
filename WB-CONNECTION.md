@@ -58,3 +58,11 @@ macOS «Связка ключей». Старый ключ программа а
 
 Источники: https://dev.wildberries.ru/docs/openapi/documents-and-accounting
 и https://seller.wildberries.ru/instructions/ru/ru/material/how-to-create-update-or-delete-a-wb-api-token
+
+
+## Проверка типа ключа
+Базовый токен с категорией Финансы не подходит для метода списка отчётов.
+Загрузчик проверяет тип, Финансы, Только чтение, срок и отсутствие тестового режима
+до сохранения. Для персонального ключа используется отдельная запись Keychain
+с account personal-finance-read-only; ранее введённый базовый ключ не меняется.
+Проверка прав без вывода ключа: python3 wb_sync.py --check-token.

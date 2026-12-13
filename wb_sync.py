@@ -4,6 +4,7 @@
 Без зависимостей. Не запускается в GitHub Actions. Не публикует данные.
 """
 import argparse
+import base64
 import ctypes
 import getpass
 import json
@@ -32,7 +33,8 @@ TOTALS = {
 }
 FIELDS = ['rrdId', 'reportId', 'currency', 'docTypeName', 'sellerOperName', *TOTALS.values()]
 SERVICE = b'wb-money-local-finance'
-ACCOUNT = b'personal-read-only'
+# Отдельная запись для персонального токена; ранее введённый базовый не меняем.
+ACCOUNT = b'personal-finance-read-only'
 DATA_DIR = Path.home() / 'Library' / 'Application Support' / 'WB Money'
 
 
@@ -247,6 +249,35 @@ def keychain(save=None):
     finally: security.SecKeychainItemFreeContent(None, content)
 
 
+def token_access(token):
+    """Только признаки доступа. Без ID продавца, самого JWT и других полей.
+
+    Локальное чтение неподписанных claims — подсказка для диагностики, не проверка
+    подлинности или подтверждение доступа сервером WB.
+    """
+    try:
+        part = token.split('.')[1]
+        payload = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))
+        scope = int(payload['s'])
+        return dict(type={1:'base', 2:'test', 3:'personal', 4:'service'}.get(payload.get('acc'), 'unknown'),
+                    finance=bool(scope & (1 << 13)), readOnly=bool(scope & (1 << 30)),
+                    sandbox=payload.get('t') is True, expired=float(payload['exp']) <= time.time())
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise SyncError('Не удалось проверить тип и категории ключа. Значение ключа не выводится.') from None
+
+
+def check_setup_token(token):
+    flags = token_access(token)
+    if flags['type'] != 'personal':
+        raise SyncError('Нужен Персональный токен WB. Базовый или сервисный ключ для этой программы не подходит.')
+    if not flags['finance']:
+        raise SyncError('В ключе не выбрана категория Финансы. Создайте персональный ключ с этой категорией.')
+    if not flags['readOnly']:
+        raise SyncError('Выберите уровень Только чтение при создании персонального ключа WB.')
+    if flags['sandbox'] or flags['expired']:
+        raise SyncError('Нужен действующий персональный ключ для рабочего кабинета WB, без тестового режима.')
+
+
 def prompt_token():
     """Защищённое окно macOS. Содержимое получает только локальный процесс."""
     script = '''tell application "Terminal"
@@ -265,6 +296,7 @@ def main():
     parser.add_argument('--week', help='Понедельник завершённой недели, ГГГГ-ММ-ДД; по умолчанию предыдущая неделя')
     parser.add_argument('--setup', action='store_true', help='Владелец вводит ключ в скрытом поле терминала')
     parser.add_argument('--setup-gui', action='store_true', help='Владелец вставляет ключ в отдельное защищённое окно macOS')
+    parser.add_argument('--check-token', action='store_true', help='Показать только тип и признаки доступа, без ключа и ID продавца')
     args = parser.parse_args()
     try:
         if args.setup or args.setup_gui:
@@ -272,8 +304,14 @@ def main():
             print('Введите персональный токен WB: Финансы, Только чтение. Значение ключа не выводится.')
             secret = prompt_token() if args.setup_gui else getpass.getpass('Ключ WB: ').strip()
             if not secret or any(c.isspace() for c in secret): raise SyncError('Ключ пуст или содержит пробелы.')
+            check_setup_token(secret)
             keychain(save=secret)
             print('Ключ сохранён в системной Связке ключей. В файлы и чат он не записан.')
+            return 0
+        if args.check_token:
+            token = keychain()
+            if not token: raise SyncError('Запись ключа WB не найдена.')
+            print(json.dumps(token_access(token), ensure_ascii=False))
             return 0
         start, end = week_range(args.week) if args.week else last_week()
         if date.fromisoformat(end) >= datetime.now(timezone(timedelta(hours=5))).date():
@@ -281,6 +319,7 @@ def main():
         token = keychain()
         if not token:
             raise SyncError('Сначала дважды щёлкните «Подключить WB.command» и введите ключ локально.')
+        check_setup_token(token)
         client, reports, rows = Client(token), [], []
         print('Загрузка WB: %s — %s. Отчёт за последнюю неделю может появиться позднее.' % (start, end), flush=True)
         headers = list_reports(client.request, start, end)
