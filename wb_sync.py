@@ -78,8 +78,11 @@ def last_week(today=None):
 
 def sanitize_summary(item):
     start, end = str(item.get('dateFrom', ''))[:10], str(item.get('dateTo', ''))[:10]
-    if week_range(start)[1] != end or item.get('currency') != 'RUB':
-        raise ValueError('Не недельный отчёт в рублях.')
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    if (first < date(2024, 1, 29) or last < first or
+            first - timedelta(days=first.weekday()) != last - timedelta(days=last.weekday()) or
+            item.get('currency') != 'RUB'):
+        raise ValueError('Неверный период отчёта WB или валюта. Ожидается часть выбранной недели в рублях.')
     totals = {k: amount(item[k]) if item.get(k) is not None else None for k in TOTALS}
     for key in ['retailAmountSum', 'forPaySum']:
         if totals[key] is None: raise ValueError('Отсутствуют основные итоги WB.')
@@ -110,7 +113,7 @@ def list_reports(request, start, end, limit=1000):
         if not isinstance(page, list): raise ValueError('Неверный список отчётов WB.')
         for item in page:
             report = sanitize_summary(item)
-            if report['start'] != start or report['end'] != end:
+            if report['start'] < start or report['end'] > end:
                 raise ValueError('WB вернул отчёт за другой период; требуется ручная проверка.')
             if report['id'] in seen: raise ValueError('Повтор номера отчёта в списке WB.')
             seen.add(report['id']); reports.append(item)

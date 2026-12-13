@@ -21,8 +21,13 @@
     return dateOK(start)&&dateOK(end)&&new Date(start+'T12:00Z').getUTCDay()===1&&
       Date.parse(end+'T12:00Z')-Date.parse(start+'T12:00Z')===6*86400000;
   }
+  function reportPeriodOK(start,end) {
+    if(!dateOK(start)||!dateOK(end)||start>end)return false;
+    const monday=d=>{const t=new Date(d+'T12:00Z');t.setUTCDate(t.getUTCDate()-(t.getUTCDay()+6)%7);return t.toISOString().slice(0,10);};
+    return monday(start)===monday(end);
+  }
   function report(r) {
-    if(!r||typeof r.id!=='string'||! /^[1-9]\d{0,19}$/.test(r.id)||!periodOK(r.start,r.end)||r.currency!=='RUB'||
+    if(!r||typeof r.id!=='string'||! /^[1-9]\d{0,19}$/.test(r.id)||!reportPeriodOK(r.start,r.end)||r.currency!=='RUB'||
       !Number.isInteger(r.rowCount)||r.rowCount<1||r.rowCount>100000000||!r.totals||!r.checks||
       typeof r.checks.matched!=='boolean'||!Number.isInteger(r.checks.unknownRows)||r.checks.unknownRows<0||r.checks.unknownRows>r.rowCount||
       !r.checks.differences||![1,2,null].includes(r.reportType??null))fail();
@@ -39,7 +44,7 @@
     if(!input||input.kind!=='wb-money-wb-import'||input.version!==1||!periodOK(input.start,input.end)||
        !timeOK(input.fetchedAt)||!Array.isArray(input.reports)||!input.reports.length||input.reports.length>1000)fail();
     const reports=input.reports.map(report), ids=new Set();
-    for(const r of reports){if(r.start!==input.start||r.end!==input.end||ids.has(r.id))fail();ids.add(r.id);}
+    for(const r of reports){if(r.start<input.start||r.end>input.end||ids.has(r.id))fail();ids.add(r.id);}
     return {kind:input.kind,version:1,start:input.start,end:input.end,fetchedAt:input.fetchedAt,reports};
   }
   function validateStored(input) {

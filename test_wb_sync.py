@@ -52,6 +52,16 @@ class SyncTests(unittest.TestCase):
             responses = [rows, None]
             with self.assertRaises(ValueError): wb.details(lambda *a: responses.pop(0), '101')
 
+    def test_week_split_at_month_boundary_is_valid(self):
+        first = summary(dateFrom='2026-11-30', dateTo='2026-11-30')
+        second = summary(reportId=102, dateFrom='2026-12-01', dateTo='2026-12-06')
+        self.assertEqual(wb.sanitize_summary(first)['end'], '2026-11-30')
+        self.assertEqual(wb.sanitize_summary(second)['start'], '2026-12-01')
+        pages = [[first, second]]
+        self.assertEqual(len(wb.list_reports(lambda *a: pages.pop(0), '2026-11-30', '2026-12-06')), 2)
+        with self.assertRaises(ValueError):
+            wb.sanitize_summary(summary(dateFrom='2026-11-30', dateTo='2026-12-07'))
+
     def test_summary_sanitizes_and_preserves_large_id(self):
         s = summary(reportId=9007199254740993, sellerFinanceName='PRIVATE', buyerTin='PRIVATE')
         result = wb.sanitize_summary(s)

@@ -19,6 +19,12 @@ test('Неверные суммы, даты, типы и дубли отклон
 });
 test('Ложное совпадение контроля отклоняется',()=>{for(const change of [f=>f.reports[0].checks.differences.forPaySum='1.00',f=>f.reports[0].checks.unknownRows=1,f=>f.reports[0].checks.differences.penaltySum=null]){const f=fixture();change(f);assert.throws(()=>wb.validateBundle(f));}});
 test('Расхождения сохраняются и не подтверждают прибыль',()=>{const f=fixture();f.reports[0].checks.matched=false;f.reports[0].checks.differences.forPaySum='-1.00';assert.equal(wb.validateBundle(f).reports[0].checks.matched,false);});
+test('Неделя на границе месяца содержит несколько отчётных периодов',()=>{
+ const f=fixture();f.reports[0].end='2026-11-30';
+ f.reports.push({...structuredClone(f.reports[0]),id:'102',start:'2026-12-01',end:'2026-12-06'});
+ assert.equal(wb.validateBundle(f).reports.length,2);
+ const outside=structuredClone(f);outside.reports[1].end='2026-12-07';assert.throws(()=>wb.validateBundle(outside));
+});
 test('Посторонние поля не попадают в хранилище',()=>{const f=fixture();f.token='PRIVATE';f.reports[0].sellerName='PRIVATE';assert(!JSON.stringify(wb.validateBundle(f)).includes('PRIVATE'));});
 test('Копия WB восстанавливается с меткой времени',()=>{const reports=wb.merge([],fixture()).reports;assert.deepEqual(wb.validateStored(reports),reports);});
 console.log(n+'/'+n+' проверок WB импортера');
