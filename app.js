@@ -15,7 +15,7 @@
   const signedAmountOK = n => n === null || (typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e12 && Math.abs(round(n)-n) < 0.00001);
   const profitFields = {revenue:'Выручка до возвратов',returns:'Возвраты',wb:'Расходы WB',cost:'Себестоимость продаж',ads:'Реклама',other:'Прочие расходы',tax:'Налоги'};
   const balanceFields = {cash:'Деньги',receivable:'К получению от WB',stock:'Товары по себестоимости',other:'Прочие активы',liabilities:'Обязательства'};
-  const blank = () => ({version:1,asOf:today(),balance:{cash:null,receivable:null,stock:null,other:null,liabilities:null,financierCapital:null},calendar:{start:today(),opening:null},payments:[],weeks:[],updatedAt:null,demo:false});
+  const blank = () => ({version:1,asOf:today(),balance:{cash:null,receivable:null,stock:null,other:null,liabilities:null,financierCapital:null},calendar:{start:today(),opening:null},payments:[],weeks:[],wbReports:[],updatedAt:null,demo:false});
   let state = blank(), screen = 'overview', week = monday(addDays(today(),-7)), editor = null, toastTimer;
   let storageBroken = false;
 
@@ -25,6 +25,7 @@
     for (const k of Object.keys(balanceFields)) if (!amountOK(input.balance[k])) throw Error('Неверная сумма баланса: ' + k);
     if (!signedAmountOK(input.balance.financierCapital)) throw Error('Неверная сумма капитала финансиста.');
     if (!Array.isArray(input.payments) || !Array.isArray(input.weeks) || input.payments.length > 10000 || input.weeks.length > 5000) throw Error('Неверный список или слишком много записей.');
+    if(input.wbReports!==undefined&&!Array.isArray(input.wbReports))throw Error('Неверный список отчётов WB.');
     const canonical = x => JSON.stringify(x);
     function unique(items, key) { const m = new Map(); for (const item of items) { const id = item[key]; if (m.has(id) && canonical(m.get(id)) !== canonical(item)) throw Error('В файле есть конфликтующие записи: ' + id); m.set(id,item); } return [...m.values()]; }
     const textOK = (s,max) => typeof s === 'string' && s.trim().length > 0 && s.length <= max;
@@ -38,7 +39,7 @@
       if (w.control !== null && (typeof w.control !== 'number' || !Number.isFinite(w.control) || Math.abs(w.control)>1e12 || Math.abs(round(w.control)-w.control)>0.00001)) throw Error('Неверная контрольная сумма отчёта.');
       return {start:w.start,...Object.fromEntries(Object.keys(profitFields).map(k=>[k,w[k]])),source:w.source,financier:w.financier,control:w.control};
     });
-    return {version:1,asOf:input.asOf,balance:Object.fromEntries([...Object.keys(balanceFields),'financierCapital'].map(k=>[k,input.balance[k]])),calendar:{start:input.calendar.start,opening:input.calendar.opening},payments:unique(payments,'id'),weeks:unique(weeks,'start'),updatedAt:typeof input.updatedAt === 'string' ? input.updatedAt : null,demo:input.demo === true};
+    return {version:1,asOf:input.asOf,balance:Object.fromEntries([...Object.keys(balanceFields),'financierCapital'].map(k=>[k,input.balance[k]])),calendar:{start:input.calendar.start,opening:input.calendar.opening},payments:unique(payments,'id'),weeks:unique(weeks,'start'),wbReports:input.wbReports?.length?WBImport.validateStored(input.wbReports):[],updatedAt:typeof input.updatedAt === 'string' ? input.updatedAt : null,demo:input.demo === true};
   }
   function storageWarning(message) { storageBroken = true; $('#storage-warning').hidden = false; $('#storage-warning').textContent = message; }
   try { const saved = localStorage.getItem(KEY); if(saved) state = validate(JSON.parse(saved)); }
@@ -73,7 +74,7 @@
   function empty(title='Начнём с ваших цифр') { return `<section class="panel empty"><div class="empty-icon" aria-hidden="true">◫</div><h2>${title}</h2><p>Добавьте начальные остатки и будущие платежи. Или сначала посмотрите, как устроен пульт, на выдуманном примере.</p><div class="actions">${button('Посмотреть пример','demo','primary')}${button('Внести первые данные','balance-edit')}</div><div class="steps"><div><strong>Баланс бизнеса</strong><p>Что есть у бизнеса и сколько он должен.</p></div><div><strong>Деньги по датам</strong><p>Когда поступят деньги и хватит ли на платежи.</p></div><div><strong>Проверка прибыли</strong><p>Из чего сложился результат и где есть расхождения.</p></div></div><p class="subtext">Данные останутся в этом браузере. Для переноса используйте JSON-копию.</p></section>`; }
   function overview() {
     const b=balance(), w=weekData(), f=forecast(), p=profit(w);
-    const hasData=state.balance.cash!==null||state.payments.length||state.weeks.length;
+    const hasData=state.balance.cash!==null||state.payments.length||state.weeks.length||state.wbReports.length;
     if(!hasData) return head('Деньги WB — обзор','Финансовая картина вашего бизнеса')+empty();
     const upcoming=f.payments.filter(p=>!p.paid).slice(0,4);
     return head('Деньги WB — обзор','Состояние на '+dateLabel(state.asOf)+' '+state.asOf.slice(0,4),weekPicker())+
@@ -111,8 +112,26 @@
     return `<section class="panel section-gap"><div class="panel-head"><h2>Сверка с финансистом</h2>${button('Внести суммы для сверки','compare-edit')}</div><p class="subtext">Неделя ${period(week)}. Значения финансиста вводятся вручную. Разница означает расхождение, которое нужно объяснить.</p><div class="table-wrap responsive"><table><thead><tr><th>Показатель и источник</th><th class="num">Пульт</th><th class="num">Финансист</th><th class="num">Разница</th></tr></thead><tbody>${row('Капитал на '+dateLabel(state.asOf),b.capital,state.balance.financierCapital,'Пульт: ручной баланс; финансист: ручная сумма')}${row('Прибыль недели',p,w?.financier??null,'Пульт: '+esc(w?.source??'отчёт отсутствует')+'; финансист: ручная сумма')}</tbody></table></div><p class="subtext">Проверьте одинаковые периоды, состав статей, возвраты и время обновления. Google Таблица не подключена.</p>${goto('Открыть исходный расчёт','profit','link-button')}</section>`;
   }
   function dataView() { return head('Данные и сверка','Откуда взялись цифры и можно ли им доверять',button('Проверить','check','primary'))+
-    `<div class="source-grid">${[['Wildberries','Не подключён','Автоматическое получение через API ещё не настроено. Ключи сюда вводить нельзя.'],['TrueStats и WMS','Не подключены','Форматы выгрузок ещё не изучены. Загрузка произвольных отчётов не поддерживается.'],['Google Таблица финансиста','Не подключена','Для примера сравниваются суммы, введённые вручную.'],['Локальные данные',state.demo?'Выдуманный пример':'Ручной ввод',`${state.weeks.length} недельных отчётов, ${state.payments.length} платежей. Данные только в этом браузере.`]].map(([a,b,c])=>`<section class="source"><h3>${a}</h3><span class="pill warn">${b}</span><p>${c}</p></section>`).join('')}</div>`+
-    `<section class="panel section-gap"><h2>Копия ваших данных</h2><p class="subtext">Скачайте JSON перед очисткой браузера и переносом на другое устройство. Файл содержит все введённые суммы. Автоматической синхронизации нет.</p><div class="backup-bar">${button('Скачать копию данных','export','primary')}${button('Загрузить копию','import')}${button('Загрузить файл','import-merge')}${button('Внести недостающие данные','week-edit')}</div><p class="subtext">«Загрузить копию» заменяет данные после подтверждения. «Загрузить файл» принимает только JSON нашего формата: добавляет новые недели и платежи без дублей; баланс и начальный остаток сохраняет. Конфликтующие записи отклоняются.</p></section><div class="section-gap">${weekPicker()}</div>${comparison()}<div id="check-result" class="notice" hidden></div>`; }
+    `<div class="source-grid">${[['Wildberries',state.wbReports.length?'Импортировано отчётов: '+state.wbReports.length:'Ожидает подключения','Загрузчик на Mac получает отчёты через API. Импортируйте готовый файл ниже. Ключи в приложение вводить нельзя. Автоматической синхронизации нет.'],['TrueStats и WMS','Не подключены','Форматы выгрузок ещё не изучены. Загрузка произвольных отчётов не поддерживается.'],['Google Таблица финансиста','Не подключена','Для примера сравниваются суммы, введённые вручную.'],['Локальные данные',state.demo?'Выдуманный пример':'Ручной ввод',`${state.weeks.length} недельных отчётов, ${state.payments.length} платежей. Данные только в этом браузере.`]].map(([a,b,c])=>`<section class="source"><h3>${a}</h3><span class="pill warn">${b}</span><p>${c}</p></section>`).join('')}</div>`+
+    wbView()+`<section class="panel section-gap"><h2>Копия ваших данных</h2><p class="subtext">Скачайте JSON перед очисткой браузера и переносом на другое устройство. Файл содержит все введённые суммы. Автоматической синхронизации нет.</p><div class="backup-bar">${button('Скачать копию данных','export','primary')}${button('Загрузить копию','import')}${button('Загрузить файл','import-merge')}${button('Внести недостающие данные','week-edit')}</div><p class="subtext">«Загрузить копию» заменяет данные после подтверждения. «Загрузить файл» принимает только JSON нашего формата: добавляет новые недели, платежи и отчёты WB без дублей; баланс и начальный остаток сохраняет. Конфликтующие записи отклоняются.</p></section><div class="section-gap">${weekPicker()}</div>${comparison()}<div id="check-result" class="notice" hidden></div>`; }
+  function wbView() {
+    const reports=state.wbReports.filter(r=>r.start===week);
+    return `<section class="panel section-gap"><div class="panel-head"><h2>Отчёты Wildberries</h2>${button('Загрузить отчёт WB','wb-import','primary')}</div><p class="subtext">Файл -import.json создаёт загрузчик на вашем Mac. Ключ хранится в системной Связке ключей. Ручные данные и расчёт прибыли сохраняются отдельно.</p>${weekPicker().replace('id="week-date"','id="wb-week-date"')}${reports.length?reports.map(r=>`<article class="section-gap"><h3>Отчёт №${esc(r.id)}</h3><p>${esc(r.start)} — ${esc(r.end)} · ${r.rowCount} строк · <span class="pill ${r.checks.matched?'':'warn'}">${r.checks.matched?'Контроль детализации совпал':'Требуется сверка'}</span></p><p class="subtext">Получено: ${esc(new Date(r.fetchedAt).toLocaleString('ru-RU',{timeZone:'Asia/Yekaterinburg'}))} Екатеринбурга. Контроль сравнивает детализацию с итогами API; отдельно проверьте отчёт в кабинете WB.</p><div class="table-wrap responsive"><table><thead><tr><th>Статья WB</th><th class="num">Итог WB</th><th class="num">Разница с детализацией</th></tr></thead><tbody>${Object.entries(WBImport.labels).map(([k,label])=>`<tr><td>${esc(label)}</td><td class="num" data-label="Итог WB">${rub(r.totals[k]===null?null:Number(r.totals[k]))}</td><td class="num" data-label="Разница с детализацией">${r.checks.differences[k]===null?'Не проверено':rub(Number(r.checks.differences[k]))}</td></tr>`).join('')}</tbody></table></div><p>Банковское перечисление по отчёту WB: ${rub(r.bankPayment===null?null:Number(r.bankPayment))}. Не подтверждает поступление на ваш счёт.</p>${r.checks.unknownRows?`<p class="error">Не распознано операций: ${r.checks.unknownRows}. Итоги требуют ручной проверки, включая сторно и корректировки.</p>`:''}</article>`).join(''):'<p>За выбранную неделю отчёты WB ещё не загружены.</p>'}<div class="notice info">К перечислению от WB — отдельный показатель. Для прибыли нужны себестоимость, реклама, налоги и проверка состава удержаний. Эти суммы не вычитаются повторно автоматически.</div></section>`;
+  }
+  $('#wb-import-file').addEventListener('change',async e=>{
+    const file=e.target.files[0];if(!file)return;
+    try {
+      if(file.size>5*1024*1024)throw Error('Файл WB больше 5 МБ. Выберите файл -import.json, без детализации.');
+      let parsed;try{parsed=JSON.parse(await file.text());}catch{throw Error('Не удалось прочитать файл WB. Выберите файл -import.json.');}
+      const incoming=WBImport.validateBundle(parsed);
+      const result=WBImport.merge(state.wbReports,incoming,true);
+      if(result.updated&&!confirm(`Заменить обновлённые отчёты WB: ${result.updated}? Ручные данные сохранятся. Сначала скачайте копию, если прежние отчёты нужны.`))return;
+      const next=structuredClone(state);next.wbReports=result.reports;
+      week=incoming.start;persist(validate(next));
+      toast(`WB: добавлено ${result.added}, обновлено ${result.updated}. Дубли не добавлены.`);
+    } catch(error){toast(error.message);}
+    finally{e.target.value='';}
+  });
   function render() {
     document.querySelectorAll('nav [data-screen]').forEach(b=>{ if(b.dataset.screen===screen)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current'); });
     $('#view').innerHTML=({overview,balance:balanceView,calendar:calendarView,profit:profitView,data:dataView}[screen])();
@@ -145,7 +164,7 @@
     } catch(error) { $('#form-error').textContent=error.message; }
   });
   function demo() {
-    if((state.weeks.length||state.payments.length||state.balance.cash!==null)&&!confirm('Заменить текущие данные выдуманным примером? Сначала скачайте копию, если они нужны.'))return;
+    if((state.weeks.length||state.payments.length||state.balance.cash!==null||state.wbReports.length)&&!confirm('Заменить текущие данные выдуманным примером? Сначала скачайте копию, если они нужны.'))return;
     const s=blank(), start=s.calendar.start;
     s.demo=true;s.balance={cash:200000,receivable:150000,stock:400000,other:50000,liabilities:250000,financierCapital:540000};s.calendar.opening=200000;
     s.payments=[{id:'demo-supply',title:'Закупка тестового товара',date:addDays(start,2),kind:'out',amount:260000,paid:false},{id:'demo-wb',title:'Ожидаемая выплата WB',date:addDays(start,5),kind:'in',amount:180000,paid:false},{id:'demo-ff',title:'Услуги фулфилмента',date:addDays(start,8),kind:'out',amount:22000,paid:false},{id:'demo-rent',title:'Аренда склада',date:addDays(start,15),kind:'out',amount:18000,paid:false}];
@@ -161,9 +180,14 @@
       const incoming=validate(parsed);
       if(importMode==='replace') { if(!confirm(`Загрузить копию: ${incoming.payments.length} платежей и ${incoming.weeks.length} недель? Текущие данные в браузере будут заменены.`))return;persist(incoming);if(incoming.weeks.length)week=incoming.weeks[0].start;render();toast('Копия восстановлена'); }
       else {
-        const merged=structuredClone(state),before=merged.payments.length+merged.weeks.length;
+        const merged=structuredClone(state),before=merged.payments.length+merged.weeks.length+merged.wbReports.length;
         merged.payments.push(...incoming.payments);merged.weeks.push(...incoming.weeks);
-        const checked=validate(merged),count=checked.payments.length+checked.weeks.length-before;
+        for(const report of incoming.wbReports){
+          const old=merged.wbReports.find(r=>r.id===report.id);
+          if(old&&JSON.stringify(old)!==JSON.stringify(report))throw Error('Конфликт отчёта WB №'+report.id+'. Используйте отдельный импорт WB с подтверждением.');
+          if(!old)merged.wbReports.push(report);
+        }
+        const checked=validate(merged),count=checked.payments.length+checked.weeks.length+checked.wbReports.length-before;
         persist(checked);toast(`Добавлено записей: ${count}. Дубли не добавлены.`);
       }
     } catch(error) { toast(error.message); }
@@ -174,7 +198,7 @@
     out.push('Баланс: '+(b.assets===null?'не хватает статей.':`активы ${rub(b.assets)}, обязательства ${rub(state.balance.liabilities)}, капитал ${rub(b.capital)}.`));
     out.push('Неделя: '+(!w?'отчёта нет.':p===null?'не все статьи заполнены.':`расчёт ${rub(p)}; `+(w.control===null?'контрольная сумма не задана.':w.control===p?'контрольная сумма совпадает.':'контрольная сумма расходится на '+rub(round(p-w.control))+'.')));
     out.push('Календарь: '+(f.low?'кассовый разрыв '+dateLabel(f.low.date)+'.':f.closing===null?'не задан начальный остаток.':'на конец '+rub(f.closing)+'.'));
-    out.push('Дубли по ID и неделям: отсутствуют. Внешние источники и API не подключены.');
+    out.push('Дубли по ID и неделям: отсутствуют. Отчётов WB: '+state.wbReports.length+'. '+(state.wbReports.length?'Проверьте контроль в разделе WB.':'Запустите локальный загрузчик WB.'));
     const el=$('#check-result');el.textContent=out.join(' ');el.hidden=false;el.scrollIntoView({block:'nearest'});
   }
   document.addEventListener('click',e=>{
@@ -194,8 +218,9 @@
     if(a==='export')exportData();
     if(a==='import'||a==='import-merge'){importMode=a==='import'?'replace':'merge';$('#import-file').click();}
     if(a==='check')check();
+    if(a==='wb-import')$('#wb-import-file').click();
   });
-  document.addEventListener('change',e=>{if(e.target.id==='week-date'&&validDate(e.target.value)){const candidate=monday(e.target.value);if(validDate(candidate)&&validDate(addDays(candidate,6))){week=candidate;render();}}});
+  document.addEventListener('change',e=>{if(['week-date','wb-week-date'].includes(e.target.id)&&validDate(e.target.value)){const candidate=monday(e.target.value);if(validDate(candidate)&&validDate(addDays(candidate,6))){week=candidate;render();}}});
   $('.brand').addEventListener('click',e=>{e.preventDefault();go('overview');});
   render();
 })();

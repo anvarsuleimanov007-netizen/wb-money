@@ -21,3 +21,12 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/update.yml
+
+!/wb-import.js
+!/wb_sync.py
+!/Подключить WB.command
+!/Обновить WB.command
+!/WB-CONNECTION.md
+!/test_wb_sync.py
+!/wb-import.test.cjs
+!/wb-app-state.test.cjs

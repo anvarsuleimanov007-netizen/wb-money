@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Локальная загрузка финансов WB. Ключ вводит только владелец, вне чата.
+
+Без зависимостей. Не запускается в GitHub Actions. Не публикует данные.
+"""
+import argparse
+import ctypes
+import getpass
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+HOST = 'https://finance-api.wildberries.ru'
+LIST = '/api/finance/v1/sales-reports/list'
+DETAIL = '/api/finance/v1/sales-reports/detailed/'
+TOTALS = {
+    'retailAmountSum': 'retailAmount', 'forPaySum': 'forPay',
+    'deliveryServiceSum': 'deliveryService', 'paidStorageSum': 'paidStorage',
+    'paidAcceptanceSum': 'paidAcceptance', 'deductionSum': 'deduction',
+    'penaltySum': 'penalty', 'additionalPaymentSum': 'additionalPayment',
+    'cashbackAmountSum': 'cashbackAmount', 'cashbackDiscountSum': 'cashbackDiscount',
+    'cashbackCommissionChangeSum': 'cashbackCommissionChange',
+}
+FIELDS = ['rrdId', 'reportId', 'currency', 'docTypeName', 'sellerOperName', *TOTALS.values()]
+SERVICE = b'wb-money-local-finance'
+ACCOUNT = b'personal-read-only'
+DATA_DIR = Path.home() / 'Library' / 'Application Support' / 'WB Money'
+
+
+class SyncError(Exception):
+    pass
+
+
+def money(value):
+    if isinstance(value, bool) or value is None:
+        raise ValueError('В отчёте отсутствует денежная сумма.')
+    try:
+        result = Decimal(str(value))
+        if not result.is_finite() or abs(result) > Decimal('1000000000000') or result != result.quantize(Decimal('.01')):
+            raise ValueError('Неверная сумма или точность денежного поля.')
+        return result
+    except (InvalidOperation, TypeError):
+        raise ValueError('Неверная денежная сумма.') from None
+
+
+def amount(value):
+    return format(money(value), '.2f')
+
+
+def identifier(value):
+    if isinstance(value, bool) or not str(value).isdigit() or int(value) <= 0:
+        raise ValueError('Неверный идентификатор строки или отчёта.')
+    return str(int(value))
+
+
+def week_range(start):
+    day = date.fromisoformat(start)
+    if day.weekday() != 0 or day < date(2024, 1, 29):
+        raise ValueError('Укажите понедельник завершённой недели, начиная с 29.01.2024.')
+    return day.isoformat(), (day + timedelta(days=6)).isoformat()
+
+
+def last_week(today=None):
+    day = date.fromisoformat(today) if today else datetime.now(timezone(timedelta(hours=5))).date()
+    return week_range((day - timedelta(days=day.weekday() + 7)).isoformat())
+
+
+def sanitize_summary(item):
+    start, end = str(item.get('dateFrom', ''))[:10], str(item.get('dateTo', ''))[:10]
+    if week_range(start)[1] != end or item.get('currency') != 'RUB':
+        raise ValueError('Не недельный отчёт в рублях.')
+    totals = {k: amount(item[k]) if item.get(k) is not None else None for k in TOTALS}
+    for key in ['retailAmountSum', 'forPaySum']:
+        if totals[key] is None: raise ValueError('Отсутствуют основные итоги WB.')
+    return dict(id=identifier(item.get('reportId')), start=start, end=end, currency='RUB',
+                reportType=item.get('reportType'), totals=totals,
+                bankPayment=amount(item['bankPaymentSum']) if item.get('bankPaymentSum') is not None else None)
+
+
+def sanitize_row(item):
+    if not isinstance(item, dict) or item.get('currency') != 'RUB':
+        raise ValueError('Повреждённая строка или неизвестная валюта.')
+    result = {k: item[k] for k in FIELDS if k in item}
+    result['rrdId'] = identifier(item.get('rrdId'))
+    result['reportId'] = identifier(item.get('reportId'))
+    for key in TOTALS.values():
+        result[key] = amount(item[key]) if item.get(key) is not None else None
+    for key in ['docTypeName', 'sellerOperName']:
+        if not isinstance(result.get(key), str) or len(result[key]) > 200:
+            raise ValueError('Неизвестный вид операции WB.')
+    return result
+
+
+def list_reports(request, start, end, limit=1000):
+    reports, seen = [], set()
+    for offset in range(0, 100000, limit):
+        page = request(LIST, dict(dateFrom=start, dateTo=end, period='weekly', limit=limit, offset=offset))
+        if page is None: break
+        if not isinstance(page, list): raise ValueError('Неверный список отчётов WB.')
+        for item in page:
+            report = sanitize_summary(item)
+            if report['start'] != start or report['end'] != end:
+                raise ValueError('WB вернул отчёт за другой период; требуется ручная проверка.')
+            if report['id'] in seen: raise ValueError('Повтор номера отчёта в списке WB.')
+            seen.add(report['id']); reports.append(item)
+        if len(page) < limit: break
+    else: raise ValueError('Слишком много страниц списка отчётов.')
+    return reports
+
+
+def details(request, report_id):
+    rows, seen, cursor = [], set(), 0
+    for _ in range(1000):
+        page = request(DETAIL + identifier(report_id), dict(limit=100000, rrdId=cursor, fields=FIELDS))
+        if page is None: return rows  # Полнота подтверждена только HTTP 204.
+        if not isinstance(page, list) or not page:
+            raise ValueError('WB вернул пустой ответ без подтверждения завершения (204).')
+        for original in page:
+            row = sanitize_row(original)
+            rid = int(row['rrdId'])
+            if row['reportId'] != report_id or rid in seen or rid <= cursor:
+                raise ValueError('Повтор строки, неверный отчёт или курсор не движется.')
+            seen.add(rid); rows.append(row); cursor = rid
+    raise ValueError('Превышено число страниц детализации; результат не сохранён.')
+
+
+def make_report(header, rows):
+    result = sanitize_summary(header)
+    if not rows: raise ValueError('Отчёт не содержит детализации; результат не сохранён.')
+    sums = {k: Decimal(0) for k in TOTALS}
+    missing, unknown, sales, returns = set(), 0, Decimal(0), Decimal(0)
+    seen = set()
+    for item in rows:
+        row = sanitize_row(item)
+        if row['reportId'] != result['id'] or row['rrdId'] in seen:
+            raise ValueError('Неверный номер отчёта или дубликат строки.')
+        seen.add(row['rrdId'])
+        for k in ['retailAmount', 'forPay']:
+            if row[k] is None: raise ValueError('Основные суммы детализации отсутствуют.')
+        sale = row['docTypeName'] == 'Продажа' and row['sellerOperName'] == 'Продажа'
+        ret = row['docTypeName'] == 'Возврат' and row['sellerOperName'] == 'Возврат'
+        # До проверки на реальной неделе подтверждены только стандартные продажи/возвраты.
+        # Логистика, удержания и корректировки показаны по полям, но требуют ручной сверки.
+        if not (sale or ret) or money(row['retailAmount']) < 0 or money(row['forPay']) < 0:
+            unknown += 1
+        if sale: sales += money(row['retailAmount'])
+        if ret: returns += money(row['retailAmount'])
+        for key, field in TOTALS.items():
+            if row[field] is None:
+                missing.add(key); continue
+            sign = -1 if key in ['retailAmountSum', 'forPaySum'] and ret else 1
+            sums[key] += sign * money(row[field])
+    differences = {k: amount(sums[k] - money(v)) if v is not None and k not in missing else None
+                   for k, v in result['totals'].items()}
+    matched = bool(rows) and unknown == 0 and all(v == '0.00' for v in differences.values())
+    result.update(rowCount=len(rows), checks=dict(matched=matched, unknownRows=unknown,
+                  sales=amount(sales), returns=amount(returns), differences=differences))
+    return result
+
+
+def bundle(reports, start, end):
+    return dict(kind='wb-money-wb-import', version=1, start=start, end=end,
+                fetchedAt=datetime.now(timezone.utc).isoformat(timespec='seconds'), reports=reports)
+
+
+def save_bundle(directory, payload, rows):
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stem = 'wb-' + payload['start'] + '-' + uuid.uuid4().hex
+    # Все результаты пишем в новые файлы. Существующие не заменяются.
+    raw_path, import_path = directory / (stem + '-details.json'), directory / (stem + '-import.json')
+    for path, data in [(raw_path, [sanitize_row(r) for r in rows]), (import_path, payload)]:
+        encoded = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode()
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(descriptor, 'wb') as stream: stream.write(encoded)
+    return import_path
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise SyncError('Перенаправление WB заблокировано; ключ не передан другому адресу.')
+
+
+class Client:
+    def __init__(self, token, interval=61):
+        self.token, self.interval, self.last = token, interval, {}
+
+    def request(self, path, body):
+        if not (path == LIST or (path.startswith(DETAIL) and path[len(DETAIL):].isdigit())):
+            raise SyncError('Запрос вне разрешённых методов финансов WB.')
+        group = 'list' if path == LIST else 'details'
+        delay = self.interval - (time.monotonic() - self.last.get(group, -1e20))
+        if delay > 0:
+            print('Ожидание лимита WB: примерно %d сек.' % (delay + 1), flush=True)
+            time.sleep(delay)
+        self.last[group] = time.monotonic()
+        request = urllib.request.Request(HOST + path, data=json.dumps(body).encode(),
+                  headers={'Authorization': self.token, 'Content-Type': 'application/json'}, method='POST')
+        try:
+            # Не передаём Authorization при редиректах.
+            opener = urllib.request.build_opener(NoRedirect())
+            with opener.open(request, timeout=60) as response:
+                if response.status == 204: return None
+                if response.status != 200: raise SyncError('Неожиданный статус ответа WB.')
+                data = response.read(100_000_001)
+            if len(data) > 100_000_000: raise SyncError('Ответ WB слишком большой.')
+            return json.loads(data, parse_float=Decimal)
+        except urllib.error.HTTPError as error:
+            messages = {401:'Ключ WB не принят или истёк.', 403:'Нет доступа к финансам WB. Проверьте категорию и тип токена.',
+                        402:'WB требует оплату. Загрузка остановлена; ничего не подключаем.',
+                        429:'Лимит WB исчерпан. Повторите запуск позднее.'}
+            raise SyncError(messages.get(error.code, 'Ошибка сервера WB (HTTP %d). Повторите позднее.' % error.code)) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise SyncError('Нет ответа WB. Проверьте интернет и повторите; частичные данные не импортируются.') from None
+        except (ValueError, InvalidOperation):
+            raise SyncError('WB вернул повреждённый ответ. Частичные данные не импортируются.') from None
+
+
+def keychain(save=None):
+    """Секрет получает только запущенный владельцем скрипт. Никогда не печатает его."""
+    security = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
+    security.SecKeychainFindGenericPassword.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p,
+        ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    security.SecKeychainAddGenericPassword.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p,
+        ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_void_p]
+    security.SecKeychainItemFreeContent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    if save is not None:
+        data = save.encode('utf-8')
+        status = security.SecKeychainAddGenericPassword(None, len(SERVICE), SERVICE, len(ACCOUNT), ACCOUNT, len(data), data, None)
+        if status == -25299: raise SyncError('Ключ уже есть в Связке ключей. Измените его вручную в приложении «Связка ключей».')
+        if status: raise SyncError('macOS не сохранила ключ (код %d).' % status)
+        return None
+    length, content = ctypes.c_uint32(), ctypes.c_void_p()
+    status = security.SecKeychainFindGenericPassword(None, len(SERVICE), SERVICE, len(ACCOUNT), ACCOUNT,
+                                                    ctypes.byref(length), ctypes.byref(content), None)
+    if status == -25300: return None
+    if status: raise SyncError('macOS не предоставила ключ (код %d).' % status)
+    try: return ctypes.string_at(content, length.value).decode('utf-8')
+    finally: security.SecKeychainItemFreeContent(None, content)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Локально получить отчёты WB без публикации данных.')
+    parser.add_argument('--week', help='Понедельник завершённой недели, ГГГГ-ММ-ДД; по умолчанию предыдущая неделя')
+    parser.add_argument('--setup', action='store_true', help='Владелец вводит ключ в скрытом поле терминала')
+    args = parser.parse_args()
+    try:
+        if args.setup:
+            if not sys.stdin.isatty(): raise SyncError('Ввод ключа разрешён только в локальном терминале владельца.')
+            print('Введите персональный токен WB: Финансы, Только чтение. Ввод не отображается.')
+            secret = getpass.getpass('Ключ WB: ').strip()
+            if not secret or any(c.isspace() for c in secret): raise SyncError('Ключ пуст или содержит пробелы.')
+            keychain(save=secret)
+            print('Ключ сохранён в системной Связке ключей. В файлы и чат он не записан.')
+            return 0
+        start, end = week_range(args.week) if args.week else last_week()
+        if date.fromisoformat(end) >= datetime.now(timezone(timedelta(hours=5))).date():
+            raise SyncError('Выберите завершённую неделю.')
+        token = keychain()
+        if not token:
+            raise SyncError('Сначала дважды щёлкните «Подключить WB.command» и введите ключ локально.')
+        client, reports, rows = Client(token), [], []
+        print('Загрузка WB: %s — %s. Отчёт за последнюю неделю может появиться позднее.' % (start, end), flush=True)
+        headers = list_reports(client.request, start, end)
+        if not headers: raise SyncError('WB пока не вернул недельных отчётов. Попробуйте позже или выберите другую неделю.')
+        for header in headers:
+            report_id = identifier(header['reportId'])
+            print('Загружаем все строки отчёта №' + report_id, flush=True)
+            part = details(client.request, report_id)
+            reports.append(make_report(header, part)); rows.extend(part)
+        path = save_bundle(DATA_DIR / 'exports', bundle(reports, start, end), rows)
+        print('Файл для приложения: ' + str(path))
+        if not all(r['checks']['matched'] for r in reports):
+            print('Есть расхождения или нераспознанные операции. Смотрите сверку в приложении; прибыль не подтверждена.')
+        print('Откройте пульт → Данные и сверка → Загрузить отчёт WB. Выберите файл -import.json.')
+        return 0
+    except (SyncError, ValueError, OSError):
+        # Не печатаем traceback, ключи, ответы API, URL с параметрами или значения полей.
+        error = sys.exc_info()[1]
+        if isinstance(error, (SyncError, ValueError)): print(str(error), file=sys.stderr)
+        else: print('Не удалось сохранить результат или обратиться к системному хранилищу. Прежние файлы сохранены.', file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print('\nЗагрузка остановлена. Прежние файлы сохранены.', file=sys.stderr)
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())

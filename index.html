@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Деньги WB">
   <link rel="stylesheet" href="./style.css">
+  <script src="./wb-import.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./pwa.js" defer></script>
   <script src="./rates.js" defer></script>
@@ -42,6 +43,7 @@
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <dialog id="editor" aria-labelledby="dialog-title"><form id="edit-form"><div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" data-action="close" aria-label="Закрыть форму">×</button></div><div id="form-fields"></div><p id="form-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" data-action="close">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden>
+  <input id="wb-import-file" type="file" accept="application/json,.json" hidden>
   <noscript>Для работы приложения включите JavaScript в браузере.</noscript>
 </body>
 </html>
