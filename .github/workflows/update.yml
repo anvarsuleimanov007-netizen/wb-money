@@ -41,7 +41,7 @@ jobs:
       - name: Подготовить только файлы приложения
         run: |
           mkdir _site
-          cp index.html style.css app.js wb-import.js pwa.js rates.js sw.js manifest.webmanifest data.json _site/
+          cp index.html style.css app.js wb-import.js finance-report.js pwa.js rates.js sw.js manifest.webmanifest data.json _site/
           cp -R icons _site/icons
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -31,3 +31,6 @@
 !/wb-import.test.cjs
 !/wb-app-state.test.cjs
 !/sw-release.test.cjs
+
+!/finance-report.js
+!/finance-report.test.cjs
