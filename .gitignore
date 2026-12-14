@@ -30,3 +30,4 @@
 !/test_wb_sync.py
 !/wb-import.test.cjs
 !/wb-app-state.test.cjs
+!/sw-release.test.cjs

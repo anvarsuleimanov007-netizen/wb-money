@@ -1,11 +1,12 @@
 'use strict';
 
 // При КАЖДОЙ публикации повышать VERSION. См. локальный BRIEF.md.
-const VERSION = '5';
+const VERSION = '6';
 const PREFIX = `wb-money-pwa:${self.registration.scope}:`;
 const CACHE = `${PREFIX}v${VERSION}`;
 const FILES = [
-  './', './index.html', './style.css', './app.js', './wb-import.js', './pwa.js', './rates.js',
+  './', './index.html',
+  ...['style.css', 'app.js', 'wb-import.js', 'pwa.js', 'rates.js'].map(name => `./${name}?v=${VERSION}`),
   './manifest.webmanifest', './icons/icon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
@@ -34,7 +35,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin ||
       !url.href.startsWith(self.registration.scope)) return;
-  url.search = '';
+  // Номер выпуска является частью ключа: старый JS не подменяет новый.
   url.hash = '';
   const key = url.href;
   if (!URLS.has(key) && request.mode !== 'navigate') return;
