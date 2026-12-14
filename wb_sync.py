@@ -32,6 +32,27 @@ TOTALS = {
     'cashbackCommissionChangeSum': 'cashbackCommissionChange',
 }
 FIELDS = ['rrdId', 'reportId', 'currency', 'docTypeName', 'sellerOperName', *TOTALS.values()]
+# Правила ограничены известными видами операций и полями контроля. Новые названия
+# или неожиданные суммы остаются неизвестными, даже если итог случайно совпал.
+LOYALTY_FIELDS = {'cashbackAmount', 'cashbackDiscount', 'cashbackCommissionChange'}
+SIGNED_TOTALS = {'retailAmountSum', 'forPaySum', 'cashbackAmountSum', 'cashbackDiscountSum', 'cashbackCommissionChangeSum'}
+OP_RULES = {
+    ('Продажа', 'Продажа'): {'retailAmount', 'forPay'} | LOYALTY_FIELDS,
+    ('Возврат', 'Возврат'): {'retailAmount', 'forPay'} | LOYALTY_FIELDS,
+    ('Доставка', ''): {'deliveryService'},
+    ('Хранение', ''): {'paidStorage'},
+    ('Удержание', ''): {'deduction'},
+    ('Штраф', ''): {'penalty'},
+    ('Корректировка эквайринга', 'Продажа'): {'forPay'},
+    ('Добровольная компенсация при возврате', 'Продажа'): {'forPay'},
+    ('Компенсация скидки по программе лояльности', 'Продажа'): LOYALTY_FIELDS,
+    ('Компенсация скидки по программе лояльности', 'Возврат'): LOYALTY_FIELDS,
+    # Эти строки не добавляются второй раз к 11 контрольным колонкам.
+    # Другие поля возмещения (например rebillLogisticCost) здесь не проверяются.
+    ('Возмещение за выдачу и возврат товаров на ПВЗ', 'Продажа'): set(),
+    ('Возмещение издержек по перемещению и операционной обработке товара', ''): set(),
+}
+
 SERVICE = b'wb-money-local-finance'
 # Отдельная запись для персонального токена; ранее введённый базовый не меняем.
 ACCOUNT = b'personal-finance-read-only'
@@ -86,9 +107,18 @@ def sanitize_summary(item):
     totals = {k: amount(item[k]) if item.get(k) is not None else None for k in TOTALS}
     for key in ['retailAmountSum', 'forPaySum']:
         if totals[key] is None: raise ValueError('Отсутствуют основные итоги WB.')
+    payment = amount(item['paymentSchedule']) if item.get('paymentSchedule') is not None else None
+    bank = amount(item['bankPaymentSum']) if item.get('bankPaymentSum') is not None else None
+    expenses = ['deliveryServiceSum', 'paidStorageSum', 'paidAcceptanceSum', 'penaltySum',
+                'deductionSum', 'additionalPaymentSum', 'cashbackAmountSum', 'cashbackCommissionChangeSum']
+    payout = None
+    if payment is not None and bank is not None and all(totals[k] is not None for k in expenses):
+        calculated = money(totals['forPaySum']) - sum((money(totals[k]) for k in expenses), Decimal(0)) - money(payment)
+        difference = calculated - money(bank)
+        payout = dict(calculated=amount(calculated), difference=amount(difference), matched=difference == 0)
     return dict(id=identifier(item.get('reportId')), start=start, end=end, currency='RUB',
-                reportType=item.get('reportType'), totals=totals,
-                bankPayment=amount(item['bankPaymentSum']) if item.get('bankPaymentSum') is not None else None)
+                reportType=item.get('reportType'), totals=totals, bankPayment=bank,
+                paymentSchedule=payment, payoutCheck=payout)
 
 
 def sanitize_row(item):
@@ -138,6 +168,18 @@ def details(request, report_id):
     raise ValueError('Превышено число страниц детализации; результат не сохранён.')
 
 
+def known_operation(row):
+    key = row['sellerOperName'], row['docTypeName']
+    allowed = OP_RULES.get(key)
+    if allowed is None: return False
+    for field in TOTALS.values():
+        if row[field] is None: return False
+        if field not in allowed and money(row[field]) != 0: return False
+    if key in [('Продажа', 'Продажа'), ('Возврат', 'Возврат')]:
+        if money(row['retailAmount']) < 0 or money(row['forPay']) < 0: return False
+    return True
+
+
 def make_report(header, rows):
     result = sanitize_summary(header)
     if not rows: raise ValueError('Отчёт не содержит детализации; результат не сохранён.')
@@ -153,16 +195,14 @@ def make_report(header, rows):
             if row[k] is None: raise ValueError('Основные суммы детализации отсутствуют.')
         sale = row['docTypeName'] == 'Продажа' and row['sellerOperName'] == 'Продажа'
         ret = row['docTypeName'] == 'Возврат' and row['sellerOperName'] == 'Возврат'
-        # До проверки на реальной неделе подтверждены только стандартные продажи/возвраты.
-        # Логистика, удержания и корректировки показаны по полям, но требуют ручной сверки.
-        if not (sale or ret) or money(row['retailAmount']) < 0 or money(row['forPay']) < 0:
+        if not known_operation(row):
             unknown += 1
         if sale: sales += money(row['retailAmount'])
         if ret: returns += money(row['retailAmount'])
         for key, field in TOTALS.items():
             if row[field] is None:
                 missing.add(key); continue
-            sign = -1 if key in ['retailAmountSum', 'forPaySum'] and ret else 1
+            sign = -1 if key in SIGNED_TOTALS and row['docTypeName'] == 'Возврат' else 1
             sums[key] += sign * money(row[field])
     differences = {k: amount(sums[k] - money(v)) if v is not None and k not in missing else None
                    for k, v in result['totals'].items()}

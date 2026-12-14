@@ -3,9 +3,9 @@
   const labels = {
     retailAmountSum:'Продажи за вычетом возвратов',forPaySum:'К перечислению за товар',
     deliveryServiceSum:'Логистика',paidStorageSum:'Хранение',paidAcceptanceSum:'Приёмка',
-    deductionSum:'Удержания',penaltySum:'Штрафы',additionalPaymentSum:'Доплаты',
-    cashbackAmountSum:'Компенсация лояльности',cashbackDiscountSum:'Скидки лояльности',
-    cashbackCommissionChangeSum:'Корректировка комиссии лояльности'
+    deductionSum:'Удержания',penaltySum:'Штрафы',additionalPaymentSum:'Корректировка вознаграждения WB',
+    cashbackAmountSum:'Баллы по программе лояльности',cashbackDiscountSum:'Компенсация скидки по лояльности',
+    cashbackCommissionChangeSum:'Стоимость участия в лояльности'
   };
   const keys = Object.keys(labels);
   const fail = () => {throw Error('Повреждён файл WB: проверьте период, суммы и результаты контроля.');};
@@ -37,8 +37,19 @@
     if(r.checks.matched&&(r.checks.unknownRows!==0||Object.values(differences).some(v=>v!=='0.00')||Object.values(totals).some(v=>v===null)))fail();
     const sales=amount(r.checks.sales), returns=amount(r.checks.returns);
     if(sales===null||returns===null)fail();
+    const bankPayment=amount(r.bankPayment),paymentSchedule=amount(r.paymentSchedule??null);
+    let payoutCheck=null;
+    if(r.payoutCheck!==undefined&&r.payoutCheck!==null){
+      const p=r.payoutCheck,calculated=amount(p.calculated),difference=amount(p.difference);
+      if(bankPayment===null||paymentSchedule===null||calculated===null||difference===null||typeof p.matched!=='boolean')fail();
+      const cents=v=>{if(v===null)fail();return BigInt(v.replace('.',''));};
+      const expenses=['deliveryServiceSum','paidStorageSum','paidAcceptanceSum','penaltySum','deductionSum','additionalPaymentSum','cashbackAmountSum','cashbackCommissionChangeSum'];
+      const expected=cents(totals.forPaySum)-expenses.reduce((sum,k)=>sum+cents(totals[k]),0n)-cents(paymentSchedule);
+      if(cents(calculated)!==expected||cents(difference)!==expected-cents(bankPayment)||p.matched!==(cents(difference)===0n))fail();
+      payoutCheck={calculated,difference,matched:p.matched};
+    }
     return {id:r.id,start:r.start,end:r.end,currency:'RUB',reportType:r.reportType??null,rowCount:r.rowCount,
-      totals,bankPayment:amount(r.bankPayment),checks:{matched:r.checks.matched,unknownRows:r.checks.unknownRows,sales,returns,differences}};
+      totals,bankPayment,paymentSchedule,payoutCheck,checks:{matched:r.checks.matched,unknownRows:r.checks.unknownRows,sales,returns,differences}};
   }
   function validateBundle(input) {
     if(!input||input.kind!=='wb-money-wb-import'||input.version!==1||!periodOK(input.start,input.end)||

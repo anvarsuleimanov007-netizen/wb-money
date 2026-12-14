@@ -1,7 +1,7 @@
 'use strict';
 
 // При КАЖДОЙ публикации повышать VERSION. См. локальный BRIEF.md.
-const VERSION = '4';
+const VERSION = '5';
 const PREFIX = `wb-money-pwa:${self.registration.scope}:`;
 const CACHE = `${PREFIX}v${VERSION}`;
 const FILES = [

@@ -62,6 +62,35 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb.sanitize_summary(summary(dateFrom='2026-11-30', dateTo='2026-12-07'))
 
+    def test_loyalty_return_is_subtracted_for_all_three_fields(self):
+        rows = [row(1, retailAmount='0', forPay='0', sellerOperName='Компенсация скидки по программе лояльности', cashbackDiscount='100', cashbackAmount='2', cashbackCommissionChange='3'),
+                row(2, retailAmount='0', forPay='0', sellerOperName='Компенсация скидки по программе лояльности', docTypeName='Возврат', cashbackDiscount='20', cashbackAmount='1', cashbackCommissionChange='1')]
+        header = summary(retailAmountSum='0', forPaySum='0', cashbackDiscountSum='80', cashbackAmountSum='1', cashbackCommissionChangeSum='2')
+        result = wb.make_report(header, rows)
+        self.assertTrue(result['checks']['matched'])
+        self.assertEqual(result['checks']['unknownRows'], 0)
+
+    def test_shipping_storage_and_signed_adjustments_are_classified(self):
+        rows = [row(1, docTypeName='', sellerOperName='Доставка', retailAmount='0', forPay='0', deliveryService='10'),
+                row(2, docTypeName='', sellerOperName='Хранение', retailAmount='0', forPay='0', paidStorage='2'),
+                row(3, sellerOperName='Корректировка эквайринга', retailAmount='0', forPay='-3'),
+                row(4, sellerOperName='Добровольная компенсация при возврате', retailAmount='0', forPay='4')]
+        result = wb.make_report(summary(retailAmountSum='0', forPaySum='1', deliveryServiceSum='10', paidStorageSum='2'), rows)
+        self.assertTrue(result['checks']['matched'])
+
+    def test_known_name_with_unexpected_amount_stays_unknown(self):
+        result = wb.make_report(summary(), [row(sellerOperName='Доставка', docTypeName='')])
+        self.assertFalse(result['checks']['matched'])
+
+    def test_payout_formula_does_not_add_loyalty_discount_twice(self):
+        header=summary(forPaySum='80', deliveryServiceSum='10', deductionSum='-5', additionalPaymentSum='2',
+                       cashbackAmountSum='1', cashbackCommissionChangeSum='2', cashbackDiscountSum='100',
+                       paymentSchedule='3', bankPaymentSum='67')
+        result=wb.sanitize_summary(header)
+        self.assertEqual(result['payoutCheck'], dict(calculated='67.00', difference='0.00', matched=True))
+        del header['paymentSchedule']
+        self.assertIsNone(wb.sanitize_summary(header)['payoutCheck'])
+
     def test_summary_sanitizes_and_preserves_large_id(self):
         s = summary(reportId=9007199254740993, sellerFinanceName='PRIVATE', buyerTin='PRIVATE')
         result = wb.sanitize_summary(s)

@@ -25,6 +25,13 @@ test('Неделя на границе месяца содержит неско�
  assert.equal(wb.validateBundle(f).reports.length,2);
  const outside=structuredClone(f);outside.reports[1].end='2026-12-07';assert.throws(()=>wb.validateBundle(outside));
 });
+test('Итог к оплате проверяется отдельно и сохраняется в копии',()=>{
+ const f=fixture();const r=f.reports[0];r.paymentSchedule='3.00';r.bankPayment='61.00';
+ r.payoutCheck={calculated:'61.00',difference:'0.00',matched:true};
+ const checked=wb.validateBundle(f);assert.equal(checked.reports[0].payoutCheck.matched,true);
+ const stored=wb.merge([],f).reports;assert.deepEqual(wb.validateStored(stored),stored);
+ const bad=structuredClone(f);bad.reports[0].bankPayment='60.00';assert.throws(()=>wb.validateBundle(bad));
+});
 test('Посторонние поля не попадают в хранилище',()=>{const f=fixture();f.token='PRIVATE';f.reports[0].sellerName='PRIVATE';assert(!JSON.stringify(wb.validateBundle(f)).includes('PRIVATE'));});
 test('Копия WB восстанавливается с меткой времени',()=>{const reports=wb.merge([],fixture()).reports;assert.deepEqual(wb.validateStored(reports),reports);});
 console.log(n+'/'+n+' проверок WB импортера');
