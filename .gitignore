@@ -46,3 +46,5 @@
 
 !/storage-transaction.js
 !/storage-transaction.test.cjs
+
+!/empty-device.test.cjs
