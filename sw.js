@@ -1,12 +1,12 @@
 'use strict';
 
 // При КАЖДОЙ публикации повышать VERSION. См. локальный BRIEF.md.
-const VERSION = '7';
+const VERSION = '8';
 const PREFIX = `wb-money-pwa:${self.registration.scope}:`;
 const CACHE = `${PREFIX}v${VERSION}`;
 const FILES = [
   './', './index.html',
-  ...['style.css', 'app.js', 'wb-import.js', 'finance-report.js', 'pwa.js', 'rates.js'].map(name => `./${name}?v=${VERSION}`),
+  ...['style.css', 'app.js', 'wb-import.js', 'finance-report.js', 'workspace.js', 'archive.js', 'storage-transaction.js', 'pwa.js', 'rates.js'].map(name => `./${name}?v=${VERSION}`),
   './manifest.webmanifest', './icons/icon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];

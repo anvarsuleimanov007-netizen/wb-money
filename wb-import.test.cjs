@@ -36,3 +36,4 @@ test('Посторонние поля не попадают в хранилищ�
 test('Копия WB восстанавливается с меткой времени',()=>{const reports=wb.merge([],fixture()).reports;assert.deepEqual(wb.validateStored(reports),reports);});
 console.log(n+'/'+n+' проверок WB импортера');
 module.exports={fixture};
+const multi=fixture();multi.start='2026-06-08';multi.end='2026-12-13';assert.doesNotThrow(()=>wb.validateBundle(multi),'Нужен пакет за несколько полных недель');

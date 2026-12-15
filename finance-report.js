@@ -1,5 +1,6 @@
 'use strict';
 (function(root){
+ const importer=typeof module!=='undefined'&&module.exports?require('./wb-import.js'):root.WBImport;
  const costKeys=['cost','commission','logistics','ads','storage','acceptance','otherWb','penalties'];
  const keys=['revenue',...costKeys,'taxEstimate','interest','inventoryLoss'];
  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
@@ -23,7 +24,16 @@
    seen.add(b.key);return {key:b.key,label:b.label,value:b.value,date:b.date,status:b.status};
   });
   const sources=o.sources.map(s=>{let u;try{u=new URL(s.url)}catch{throw Error('Неверный источник')}if(!text(s.title,200)||u.protocol!=='https:')throw Error('Неверный источник');return {title:s.title,url:u.href};});
-  return {format:o.format,version:1,id:o.id,from:o.from,to:o.to,coveredTo:o.coveredTo,months,balance,notes:[...o.notes],sources,interestScenario:o.interestScenario??null,scenarioNote:o.interestScenario==null?null:o.scenarioNote};
+  const business=o.business==null?null:Object.fromEntries(['cashAvailable','taxReserve','taxDebt','investorPrincipal','investorInterest'].map(k=>{if(!amount(o.business[k])||(o.business[k]!==null&&o.business[k]<0))throw Error('Неверная сумма бизнеса');return [k,o.business[k]]}));
+  const cash=balance.find(b=>b.key==='cash')?.value;
+  if(business&&business.cashAvailable!==null&&business.taxReserve!==null&&cash!=null&&Math.abs(round(business.cashAvailable+business.taxReserve)-cash)>0.001)throw Error('Свободные деньги и резерв не сходятся с общими деньгами');
+  if(o.inventory!=null&&(!Array.isArray(o.inventory)||o.inventory.length>10000))throw Error('Слишком много строк остатков');
+  const inventory=o.inventory==null?[]:o.inventory.map(x=>{if(!text(x.sku,30)||!text(x.warehouse,100)||!amount(x.quantity)||!amount(x.unitCost)||!amount(x.value)||[x.quantity,x.unitCost,x.value].some(n=>n!==null&&n<0)||typeof x.virtual!=='boolean')throw Error('Неверная строка остатков');return {sku:x.sku,warehouse:x.warehouse,quantity:x.quantity,unitCost:x.unitCost,value:x.value,virtual:x.virtual}});
+  const dailyReports=importer.validateStored(o.dailyReports??[]);
+  if(dailyReports.some(x=>x.start<=o.coveredTo||x.end>o.to))throw Error('Дневные отчёты перекрывают основной период');
+  if(o.planPayments!=null&&(!Array.isArray(o.planPayments)||o.planPayments.length>1000))throw Error('Неверный план платежей');
+  const paymentIds=new Set();const planPayments=(o.planPayments??[]).map(p=>{if(!text(p.id,100)||paymentIds.has(p.id)||!text(p.title,200)||!text(p.source,300)||!date(p.date)||!amount(p.amount)||p.amount===null||p.amount<=0||!['in','out'].includes(p.kind))throw Error('Неверный план платежа');paymentIds.add(p.id);return {id:p.id,title:p.title,source:p.source,date:p.date,amount:p.amount,kind:p.kind}});
+  return {business,inventory,dailyReports,planPayments,format:o.format,version:1,id:o.id,from:o.from,to:o.to,coveredTo:o.coveredTo,months,balance,notes:[...o.notes],sources,interestScenario:o.interestScenario??null,scenarioNote:o.interestScenario==null?null:o.scenarioNote};
  }
  function totals(report){
   const sum=k=>report.months.some(m=>m[k]===null)?null:round(report.months.reduce((s,m)=>s+m[k],0));
@@ -60,6 +70,8 @@
   }
   host.innerHTML=html;host.querySelector('#finance-import').onclick=()=>input.click();if(report)host.querySelector('#finance-export').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));let a=document.createElement('a');a.href=u;a.download='wb-finance-report-'+report.to+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
  }
+ api.current=()=>report?structuredClone(report):null;
+ api.restore=value=>{const next=validate(value);localStorage.setItem(key,JSON.stringify(next));report=next;render();};
  const input=document.createElement('input');input.type='file';input.accept='application/json,.json';input.hidden=true;document.body.append(input);
  input.onchange=async()=>{try{let f=input.files[0];if(!f)return;if(f.size>1000000)throw Error('Отчёт больше 1 МБ.');let next=validate(JSON.parse(await f.text()));if(localStorage.getItem(key)!==null&&!confirm('Заменить финансовый отчёт? Сначала скачайте его копию. Остальные данные не изменятся.'))return;localStorage.setItem(key,JSON.stringify(next));report=next;storageError='';render();showReport();}catch(e){host.querySelector('#finance-error').textContent=e.message;}finally{input.value='';}};
  render();if(report)showReport();

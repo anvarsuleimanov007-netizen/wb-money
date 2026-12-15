@@ -34,3 +34,15 @@
 
 !/finance-report.js
 !/finance-report.test.cjs
+
+!/workspace.js
+!/workspace.test.cjs
+!/wb_history.py
+!/test_wb_history.py
+!/Обновить всю историю WB.command
+
+!/archive.js
+!/archive.test.cjs
+
+!/storage-transaction.js
+!/storage-transaction.test.cjs

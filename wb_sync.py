@@ -53,6 +53,25 @@ OP_RULES = {
     ('Возмещение издержек по перемещению и операционной обработке товара', ''): set(),
 }
 
+# Исторические названия: разрешаем только подтверждённые финансовые поля.
+OP_RULES.update({
+ ('Возмещение издержек по перевозке/по складским операциям с товаром',''):set(),
+ ('Логистика',''):{'deliveryService'},
+ ('Обработка товара',''):{'paidAcceptance'},
+ ('Услуга по обработке Товара',''):{'paidAcceptance'},
+ ('Сумма баллов, удержанных в рамках акции "Баллы за отзывы"',''):{'cashbackAmount'},
+ ('Стоимость участия в программе лояльности',''):{'cashbackCommissionChange'},
+ ('Коррекция стоимости доставки',''):{'deliveryService'},
+ ('Коррекция продаж','Продажа'):{'forPay'},
+ ('Коррекция хранения',''):{'paidStorage'},
+ ('Сумма баллов, удержанных за покупку товаров','Возврат'):{'cashbackAmount'},
+ ('Стоимость участия в программе лояльности','Возврат'):{'cashbackCommissionChange'},
+ ('Возмещение за выдачу и возврат товаров на ПВЗ','Возврат'):set(),
+ ('Коррекция компенсации скидки по программе лояльности','Продажа'):LOYALTY_FIELDS,
+ ('Коррекция возвратов','Возврат'):{'forPay'},
+ ('Коррекция компенсации скидки по программе лояльности','Возврат'):LOYALTY_FIELDS,
+})
+
 SERVICE = b'wb-money-local-finance'
 # Отдельная запись для персонального токена; ранее введённый базовый не меняем.
 ACCOUNT = b'personal-finance-read-only'
@@ -168,6 +187,23 @@ def details(request, report_id):
     raise ValueError('Превышено число страниц детализации; результат не сохранён.')
 
 
+def period_details(request, start, end, period="weekly"):
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    if period not in ('weekly','daily') or first > last or first < date(2024, 1, 29): raise ValueError('Неверный период загрузки.')
+    rows, seen, cursor = [], set(), 0
+    for _ in range(1000):
+        page = request(DETAIL.rstrip('/'), dict(dateFrom=start, dateTo=end, period=period, limit=100000, rrdId=cursor, fields=FIELDS))
+        if page is None: return rows
+        if not isinstance(page, list) or not page: raise ValueError('Нет подтверждения полноты 204.')
+        for original in page:
+            row = sanitize_row(original)
+            rid = int(row['rrdId'])
+            key = (row['reportId'], row['rrdId'])
+            if key in seen or rid <= cursor: raise ValueError('Повтор строки или неверный курсор периода.')
+            seen.add(key); rows.append(row); cursor = rid
+    raise ValueError('Превышено число страниц периода.')
+
+
 def known_operation(row):
     key = row['sellerOperName'], row['docTypeName']
     allowed = OP_RULES.get(key)
@@ -239,7 +275,7 @@ class Client:
         self.token, self.interval, self.last = token, interval, {}
 
     def request(self, path, body):
-        if not (path == LIST or (path.startswith(DETAIL) and path[len(DETAIL):].isdigit())):
+        if not (path in (LIST, DETAIL.rstrip('/')) or (path.startswith(DETAIL) and path[len(DETAIL):].isdigit())):
             raise SyncError('Запрос вне разрешённых методов финансов WB.')
         group = 'list' if path == LIST else 'details'
         delay = self.interval - (time.monotonic() - self.last.get(group, -1e20))

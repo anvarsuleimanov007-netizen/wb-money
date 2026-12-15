@@ -21,3 +21,5 @@ const assumed=structuredClone(base);assumed.interestScenario=25;assumed.scenario
 assert.deepEqual(api.validate(JSON.parse(JSON.stringify(report))),report,'Отчёт без сценария должен восстанавливаться из собственной копии');
 
 console.log('13 групп проверок финансового отчёта, включая замечания review');
+const overCash=structuredClone(base);overCash.business={cashAvailable:80,taxReserve:30,taxDebt:200,investorPrincipal:300,investorInterest:10};assert.throws(()=>api.validate(overCash),/деньг|резерв/i,'Свободные деньги и резерв должны сходиться с общими деньгами');
+const overlap=structuredClone(base);overlap.dailyReports=[{...require('./wb-import.test.cjs').fixture().reports[0],start:'2026-06-20',end:'2026-06-20',fetchedAt:'2026-12-14T05:00:00+00:00'}];assert.throws(()=>api.validate(overlap),/перекрыва|период/i,'Дневные отчёты не должны повторно включать недельное покрытие');

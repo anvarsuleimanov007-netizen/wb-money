@@ -222,5 +222,6 @@
   });
   document.addEventListener('change',e=>{if(['week-date','wb-week-date'].includes(e.target.id)&&validDate(e.target.value)){const candidate=monday(e.target.value);if(validDate(candidate)&&validDate(addDays(candidate,6))){week=candidate;render();}}});
   $('.brand').addEventListener('click',e=>{e.preventDefault();go('overview');});
+  globalThis.WBMoney={validate,current:()=>structuredClone(state),restore:v=>persist(validate(v))};
   render();
 })();

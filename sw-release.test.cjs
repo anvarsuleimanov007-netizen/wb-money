@@ -5,12 +5,12 @@ const assert=require('node:assert/strict');
  const handlers={};const fetched=[];
  const context=vm.createContext({URL,Request,Set,Promise,
   self:{registration:{scope:'https://example.test/wb-money/'},location:{origin:'https://example.test'},addEventListener:(name,fn)=>handlers[name]=fn},
-  caches:{open:async()=>({match:async key=>key==='https://example.test/wb-money/wb-import.js?v=7'?'CURRENT_MODULE':key==='https://example.test/wb-money/wb-import.js'?'STALE_MODULE':undefined})},
+  caches:{open:async()=>({match:async key=>key==='https://example.test/wb-money/wb-import.js?v=8'?'CURRENT_MODULE':key==='https://example.test/wb-money/wb-import.js'?'STALE_MODULE':undefined})},
   fetch:async req=>{fetched.push(req.url);throw Error('offline');}
  });
  vm.runInContext(fs.readFileSync(__dirname+'/sw.js','utf8'),context);
  let result;
- handlers.fetch({request:{method:'GET',url:'https://example.test/wb-money/wb-import.js?v=7',mode:'cors'},respondWith:p=>result=p});
+ handlers.fetch({request:{method:'GET',url:'https://example.test/wb-money/wb-import.js?v=8',mode:'cors'},respondWith:p=>result=p});
  assert(result,'Офлайн-модуль текущего выпуска должен обслуживаться из его кеша');
  assert.equal(await result,'CURRENT_MODULE','Запрос новой версии не должен получать устаревший модуль без версии');
  assert.deepEqual(fetched,[]);

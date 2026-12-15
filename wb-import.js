@@ -19,7 +19,7 @@
   }
   function periodOK(start,end) {
     return dateOK(start)&&dateOK(end)&&new Date(start+'T12:00Z').getUTCDay()===1&&
-      Date.parse(end+'T12:00Z')-Date.parse(start+'T12:00Z')===6*86400000;
+      Date.parse(end+'T12:00Z')>=Date.parse(start+'T12:00Z')&&new Date(end+'T12:00Z').getUTCDay()===0&&Date.parse(end+'T12:00Z')-Date.parse(start+'T12:00Z')<=5*366*86400000;
   }
   function reportPeriodOK(start,end) {
     if(!dateOK(start)||!dateOK(end)||start>end)return false;
