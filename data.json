@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
   "source": "https://www.cbr-xml-daily.ru/daily_json.js",
-  "rate_date": "2026-12-16",
-  "updated_at": "2026-12-16T04:56:28+00:00",
+  "rate_date": "2026-12-17",
+  "updated_at": "2026-12-17T04:58:14+00:00",
   "rates": {
     "CNY": {
       "name": "Китайский юань",
-      "rub_per_unit": 12.3735
+      "rub_per_unit": 12.4212
     },
     "USD": {
       "name": "Доллар США",
-      "rub_per_unit": 83.3603
+      "rub_per_unit": 83.7233
     },
     "EUR": {
       "name": "Евро",
-      "rub_per_unit": 89.6457
+      "rub_per_unit": 89.8602
     }
   }
 }
